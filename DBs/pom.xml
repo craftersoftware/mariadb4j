@@ -8,12 +8,12 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom-lite</artifactId>
+        <artifactId>mariadb4j-pom-lite</artifactId>
         <version>3.4.0.0</version>
         <relativePath>../mariaDB4j-pom-lite/pom.xml</relativePath>
     </parent>
 
-    <artifactId>mariaDB4j-binaries</artifactId>
+    <artifactId>mariadb4j-binaries</artifactId>
     <name>mariaDB4j Platform binaries</name>
     <!-- This artefact is never released, and just used in ../.travis.yml, so let's use a special marker version to make that clear -->
     <version>12.3.4</version>
