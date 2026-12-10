@@ -15,7 +15,7 @@
 
     <artifactId>mariadb4j-binaries</artifactId>
     <name>mariaDB4j Platform binaries</name>
-    <!-- This artefact is never released, and just used in ../.travis.yml, so let's use a special marker version to make that clear -->
+    <!-- The binary reactor version follows MariaDB, independently of the Java modules. -->
     <version>12.3.4</version>
     <packaging>pom</packaging>
 
