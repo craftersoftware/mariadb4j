@@ -3,12 +3,12 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom</artifactId>
+        <artifactId>mariadb4j-pom</artifactId>
         <version>3.4.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>mariaDB4j-springboot</artifactId>
+    <artifactId>mariadb4j-springboot</artifactId>
     <name>MariaDB SpringBoot</name>
 
     <dependencies>
@@ -19,7 +19,7 @@
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>mariaDB4j</artifactId>
+            <artifactId>mariadb4j</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
