@@ -18,59 +18,6 @@ Of course, even if we would replace existing version with new binaries (like it 
 
 ## Release Process
 
-**FIRST** always check https://central.sonatype.com/usertoken, and update `~/.m2/settings.xml` ([see #1317](https://github.com/MariaDB4j/MariaDB4j/issues/1317)).
-
-To deploy the `mariaDB4j-pom-lite`, use:
-
-    ./mvnw deploy -Pgpg -f mariaDB4j-pom-lite/pom.xml
-
-When doing a normal release, here are a few things to do every time:
-
-1. Make sure that the JavaDoc is clean. Check for both errors and any WARNING (until [MJAVADOC-401](http://jira.codehaus.org/browse/MJAVADOC-401)):
-
-   ```shell
-   ./mvnw license:update-file-header
-   ./mvnw -Dmaven.test.skip=true package
-   ```
-
-2. Perform the release (this INCLUDES an `./mvnw deploy`), and **keep staring at Terminal, to remember when touch is required for signing:**
-
-   ```shell
-   git checkout main
-   git pull origin
-   git push vorburger
-
-   ./mvnw -DskipTests -Darguments=-DskipTests clean release:clean release:prepare && ./mvnw -DskipTests -Darguments=-DskipTests release:perform -Pgpg
-
-   git push origin mariaDB4j-3.3.0
-
-   gcob version-next
-   gpv
-   # Merge PR like https://github.com/MariaDB4j/MariaDB4j/pull/1266
-   git pull
-   git reset --hard origin/main
-   ```
-
-   There is a bit of a mess between the `origin` and the `vorburger` remote; but like this,
-   it actually works BETTER - because on the MariaDB4j org `main` there is push protection, which interferes.
-   (I guess I could temporarily disable it for the occasional releases, but that having to do that seems a bit stupid.)
-
-4. Later go to e.g. https://github.com/MariaDB4j/MariaDB4j/releases/tag/mariaDB4j-3.3.0,
-   click _Create Release from tag,_ set the _Release title_ to a version number like `3.3.0`,
-   choose the PREVIOUS (!) tag and _Generate release notes,_ and at least briefly order it (like previous one),
-   then copy/paste that into [CHANGELOG.md](../CHANGELOG.md) Release Notes, incl. set today's date.
-
-BTW: https://central.sonatype.com/publishing/deployments shows deployment progress - it's SLOW!
-
-In case of any problems: Discard and go back to fix something and re-release:
-
-   ```shell
-   ./mvnw release:clean
-   git reset --hard origin/main
-   git push vorburger --force
-   git tag -d mariaDB4j-3.3.0
-   git push vorburger :mariaDB4j-3.3.0
-   git push origin :mariaDB4j-3.3.0
-   ```
-
-PS: The `~/.m2/settings.xml` needs to have a `<server>` [with valid credentials](https://central.sonatype.org/publish/publish-portal-maven/#credentials), of course; see `P/m2/settings.xml`.
+For this Crafter-maintained fork, follow [Publishing to GitHub Packages](../PUBLISHING.md).
+Publish the complete reactor with `./mvnw clean deploy -Pgithub-packages`;
+Sonatype publishing and its credentials are no longer used.
