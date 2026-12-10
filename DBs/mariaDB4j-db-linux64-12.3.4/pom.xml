@@ -5,13 +5,13 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom-lite</artifactId>
+        <artifactId>mariadb4j-pom-lite</artifactId>
         <version>3.4.0.0</version>
         <relativePath>../../mariaDB4j-pom-lite/pom.xml</relativePath>
     </parent>
 
     <name>MariaDB4j DB Linux 64</name>
-    <artifactId>mariaDB4j-db-linux64</artifactId>
+    <artifactId>mariadb4j-db-linux64</artifactId>
     <version>12.3.4</version>
 
     <properties>
