@@ -12,7 +12,7 @@
         <plugins>
             <plugin>
                 <groupId>org.craftercms.mariaDB4j</groupId>
-                <artifactId>mariaDB4j-maven-plugin</artifactId>
+                <artifactId>mariadb4j-maven-plugin</artifactId>
                 <configuration>
                     <port>0</port>
                     <databaseName>charset_test</databaseName>

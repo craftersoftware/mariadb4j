@@ -3,12 +3,12 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom</artifactId>
+        <artifactId>mariadb4j-pom</artifactId>
         <version>3.4.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-  <artifactId>mariaDB4j-maven-plugin</artifactId>
+  <artifactId>mariadb4j-maven-plugin</artifactId>
   <packaging>maven-plugin</packaging>
   <name>MariaDB4j Maven Plugin</name>
 
@@ -25,7 +25,7 @@
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>mariaDB4j</artifactId>
+            <artifactId>mariadb4j</artifactId>
             <version>${project.version}</version>
         </dependency>
 
@@ -81,7 +81,7 @@
     <dependencies>
       <dependency>
         <groupId>${project.groupId}</groupId>
-        <artifactId>mariaDB4j</artifactId>
+        <artifactId>mariadb4j</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
