@@ -5,6 +5,13 @@ MARIADB_VERSION=12.3.4
 MARIADB_CRAFTER_VERSION=12.3.4
 OPENSSL_VERSION=1.1.1w
 
+# SHA-256 of the official source archives. Update these together with the
+# versions above, taking the values from the vendors' own checksum files:
+#   https://archive.mariadb.org/mariadb-12.3.4/source/sha256sums.txt
+#   https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz.sha256
+MARIADB_SOURCE_SHA256=75aae4d48df905734e24a85b955bbcdc43f4b122b450bc4ad2bc92f5d1ac578d
+OPENSSL_SHA256=cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8
+
 # Apple Silicon binaries need an arm64 OpenSSL target and the Homebrew prefix
 # at /opt/homebrew. Intel Homebrew lives at /usr/local.
 ARCH="$(uname -m)"
@@ -90,11 +97,23 @@ function preFlightCheck() {
 	cecho "Building MariaDB ${MARIADB_VERSION} for ${OSX_ARCH} (deployment target ${OSX_DEPLOYMENT_TARGET}, SDK ${OSX_SYSROOT}).\n" "info"
 }
 
+function sha256Of() {
+	if type -p shasum > /dev/null 2>&1; then
+		shasum -a 256 "$1" | awk '{print $1}'
+	elif type -p sha256sum > /dev/null 2>&1; then
+		sha256sum "$1" | awk '{print $1}'
+	else
+		cecho "Neither shasum nor sha256sum found, cannot verify ${1}, aborting.\n" "error"
+		exit 1
+	fi
+}
+
 function downloadArtifact() {
 	url=$1
 	artifact=$2
-	source=$3
-	destination=$4
+	expectedSha256=$3
+	source=$4
+	destination=$5
 
 	if [ -d "$destination" ]; then
 		cecho "Using existing ${destination}\n" "info"
@@ -102,8 +121,18 @@ function downloadArtifact() {
 	fi
 
 	if [ ! -f "$artifact" ]; then
-		wget "$url"
+		rm -f "${artifact}.part"
+		wget -O "${artifact}.part" "$url"
+		mv "${artifact}.part" "$artifact"
 	fi
+
+	actualSha256="$(sha256Of "$artifact")"
+	if [ "$actualSha256" != "$expectedSha256" ]; then
+		cecho "SHA-256 mismatch for ${artifact}: expected ${expectedSha256}, got ${actualSha256}. Deleting it and aborting.\n" "error"
+		rm -f "$artifact"
+		exit 1
+	fi
+
 	tar xf "$artifact"
 	mv "$source" "$destination"
 }
@@ -189,8 +218,8 @@ function main() {
 	cd ~
 	mkdir -p dev
 	cd dev
-	downloadArtifact "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz" "openssl-${OPENSSL_VERSION}.tar.gz" "openssl-${OPENSSL_VERSION}" openssl
-	downloadArtifact "https://mirror.nodesdirect.com/mariadb/mariadb-${MARIADB_VERSION}/source/mariadb-${MARIADB_VERSION}.tar.gz" "mariadb-${MARIADB_VERSION}.tar.gz" "mariadb-${MARIADB_VERSION}" mariadb-source
+	downloadArtifact "https://github.com/openssl/openssl/releases/download/OpenSSL_${OPENSSL_VERSION//./_}/openssl-${OPENSSL_VERSION}.tar.gz" "openssl-${OPENSSL_VERSION}.tar.gz" "$OPENSSL_SHA256" "openssl-${OPENSSL_VERSION}" openssl
+	downloadArtifact "https://archive.mariadb.org/mariadb-${MARIADB_VERSION}/source/mariadb-${MARIADB_VERSION}.tar.gz" "mariadb-${MARIADB_VERSION}.tar.gz" "$MARIADB_SOURCE_SHA256" "mariadb-${MARIADB_VERSION}" mariadb-source
 
 	buildOpenSSL
 	buildMariaDB
