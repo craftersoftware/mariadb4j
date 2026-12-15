@@ -133,22 +133,32 @@ public class MariaDB4jCoreSpringService extends MariaDB4jService implements Life
         }
     }
 
-    @Value("${" + DEFAULT_ROOT_PASSWORD + ":#NA}")
+    @Value("${" + DEFAULT_ROOT_PASSWORD + ":#{null}}")
     public void setDefaultRootPassword(String defaultRootPassword) {
-        if (!"NA".equals(defaultRootPassword)) {
+        if (defaultRootPassword != null) {
             getConfiguration().setDefaultRootPassword(defaultRootPassword);
         }
     }
 
-    @Value("${" + DRIVER_CLASS_NAME + ":#NA}")
+    @Value("${" + DRIVER_CLASS_NAME + ":#{null}}")
     public void setDriverClassName(String driverClassName) {
-        if (!"NA".equals(driverClassName)) {
+        if (driverClassName != null) {
             getConfiguration().setDriverClassName(driverClassName);
         }
     }
 
     @Override
     public void start() { // no throws ManagedProcessException
+        if (!isRunning()
+                && !getConfiguration().isSecurityDisabled()
+                && getConfiguration().getDefaultRootPassword() == null) {
+            throw new IllegalStateException(
+                    "MariaDB4jSpringService start() refused: "
+                            + SECURITY_DISABLED
+                            + " is false but "
+                            + DEFAULT_ROOT_PASSWORD
+                            + " is not set");
+        }
         try {
             super.start();
         } catch (ManagedProcessException e) {
