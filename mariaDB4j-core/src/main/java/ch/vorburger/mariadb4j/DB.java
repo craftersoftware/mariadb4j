@@ -62,6 +62,8 @@ public class DB {
 
     private static final String ROOT_PASSWORD_PLACEHOLDER = "{root_password}";
 
+    private static final String LOOPBACK_BIND_ADDRESS = "127.0.0.1";
+
     private static final String MYSQL_SECURE_INSTALLATION_INTERACTION =
             "\nn\ny\n{root_password}\n{root_password}\ny\ny\ny\ny";
 
@@ -315,6 +317,10 @@ public class DB {
             builder.addFileArgument("--tmpdir", tmpDir.getCanonicalFile());
         }
         addPortAndMaybeSocketArguments(builder);
+        // --no-defaults drops the loopback bind that packaged my.cnf files normally set, and grant
+        // tables are skipped by default, so without this any host that can reach the port gets
+        // unauthenticated superuser access. A later --bind-address in getArgs() overrides it.
+        builder.addArgument("--bind-address=" + LOOPBACK_BIND_ADDRESS);
         for (String arg : configuration.getArgs()) {
             builder.addArgument(arg);
         }
