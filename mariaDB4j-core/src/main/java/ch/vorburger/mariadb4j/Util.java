@@ -20,6 +20,7 @@
 package ch.vorburger.mariadb4j;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.SystemUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +30,20 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URL;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * File utilities.
@@ -41,16 +55,35 @@ public class Util {
 
     private static final Logger logger = LoggerFactory.getLogger(Util.class);
 
+    private static volatile UserPrincipal currentUser;
+
     private Util() {}
 
     /**
+     * Create a new, uniquely named directory directly inside the system temporary directory. On
+     * POSIX file systems it is only accessible by the current user.
+     *
+     * @param prefix prefix of the directory name
+     * @return the newly created directory
+     */
+    public static File createPrivateTemporaryDirectory(String prefix) {
+        try {
+            return Files.createTempDirectory(Path.of(SystemUtils.JAVA_IO_TMPDIR), prefix).toFile();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Unable to create a temporary directory", e);
+        }
+    }
+
+    /**
      * Retrieve the directory located at the given path. Checks that path indeed is a reabable
-     * directory. If this does not exist, create it (and log having done so).
+     * directory. If this does not exist, create it (and log having done so). On POSIX file systems,
+     * the directory must be owned by the current user and not be writable by others.
      *
      * @param dir directory(ies, can include parent directories) names, as forward slash ('/')
      *     separated String
      * @return safe File object representing that path name
-     * @throws java.lang.IllegalArgumentException If it is not a directory, or it is not readable
+     * @throws java.lang.IllegalArgumentException If it is not a directory, or it is not readable,
+     *     or it is owned by or writable by another user
      */
     public static File getDirectory(File dir) {
         boolean log = false;
@@ -73,10 +106,50 @@ public class Util {
         if (!dir.canRead()) {
             throw new IllegalArgumentException(dir + " is not a readable directory");
         }
+        requirePrivateToCurrentUser(dir);
         if (log) {
             logger.info("Created directory: " + absPath);
         }
         return dir;
+    }
+
+    private static void requirePrivateToCurrentUser(File dir) {
+        try {
+            PosixFileAttributes attributes = readPosixAttributes(dir.toPath());
+            if (attributes == null) {
+                return;
+            }
+            if (!attributes.owner().equals(currentUser())) {
+                throw new IllegalArgumentException(
+                        dir + " is owned by " + attributes.owner() + ", not the current user");
+            }
+            if (attributes.permissions().contains(PosixFilePermission.OTHERS_WRITE)) {
+                throw new IllegalArgumentException(dir + " is writable by other users");
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Unable to check the owner of " + dir, e);
+        }
+    }
+
+    private static PosixFileAttributes readPosixAttributes(Path path, LinkOption... options)
+            throws IOException {
+        PosixFileAttributeView view =
+                Files.getFileAttributeView(path, PosixFileAttributeView.class, options);
+        return view == null ? null : view.readAttributes();
+    }
+
+    private static UserPrincipal currentUser() throws IOException {
+        UserPrincipal user = currentUser;
+        if (user == null) {
+            Path probe = Files.createTempFile("MariaDB4j-owner-", ".tmp");
+            try {
+                user = Files.getOwner(probe);
+            } finally {
+                Files.deleteIfExists(probe);
+            }
+            currentUser = user;
+        }
+        return user;
     }
 
     /**
@@ -133,9 +206,8 @@ public class Util {
                     int p = path.lastIndexOf(packagePath) + packagePath.length();
                     path = path.substring(p);
                     final File targetFile = new File(toDir, path);
-                    long len = resource.contentLength();
-                    if (!targetFile.exists() || targetFile.length() != len) { // Only copy new files
-                        tryN(5, 500, () -> FileUtils.copyURLToFile(url, targetFile));
+                    if (!isTrustedCopy(url, targetFile.toPath())) {
+                        tryN(5, 500, () -> replaceFromURL(url, targetFile.toPath()));
                         counter++;
                     }
                 }
@@ -146,6 +218,56 @@ public class Util {
             logger.info("Unpacked {} files from {} to {}", info);
         }
         return counter;
+    }
+
+    /**
+     * An existing file is only kept if nobody but the current user could have written it and its
+     * content is identical to the packaged one; anything else (including a file of the same length
+     * planted by another user) gets replaced.
+     */
+    private static boolean isTrustedCopy(URL url, Path target) throws IOException {
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        PosixFileAttributes attributes = readPosixAttributes(target, LinkOption.NOFOLLOW_LINKS);
+        if (attributes != null) {
+            Set<PosixFilePermission> permissions = attributes.permissions();
+            if (!attributes.owner().equals(currentUser())
+                    || permissions.contains(PosixFilePermission.GROUP_WRITE)
+                    || permissions.contains(PosixFilePermission.OTHERS_WRITE)) {
+                return false;
+            }
+        }
+        try (InputStream packaged = url.openStream();
+                InputStream existing = Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS)) {
+            return IOUtils.contentEquals(packaged, existing);
+        }
+    }
+
+    /**
+     * Writes to a new file next to the target and renames it over the target, so that whatever was
+     * at the target path before (file or symbolic link) is replaced, never written through.
+     */
+    private static void replaceFromURL(URL url, Path target) throws IOException {
+        Path parent = target.toAbsolutePath().getParent();
+        Files.createDirectories(parent);
+        Path temp = parent.resolve("." + target.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        try {
+            try (InputStream in = url.openStream()) {
+                Files.copy(in, temp);
+            }
+            try {
+                Files.move(
+                        temp,
+                        target,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     @SuppressWarnings("null")
