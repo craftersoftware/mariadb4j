@@ -33,10 +33,16 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -569,17 +575,19 @@ public class DB {
             boolean force)
             throws ManagedProcessException {
         logger.info("Running a " + logInfoText);
+        File passwordFile = null;
         try {
             ManagedProcessBuilder builder =
                     new ManagedProcessBuilder(configuration.getExecutable(Client));
             builder.setOutputStreamLogDispatcher(getOutputStreamLogDispatcher("mysql"));
             builder.setWorkingDirectory(baseDir);
+            if (password != null && !password.isEmpty()) {
+                passwordFile = createClientPasswordFile(password);
+                builder.addFileArgument("--defaults-extra-file", passwordFile);
+            }
             builder.addArgument("--default-character-set=utf8");
             if (username != null && !username.isEmpty()) {
                 builder.addArgument("-u", username);
-            }
-            if (password != null && !password.isEmpty()) {
-                builder.addArgument("-p", password);
             }
             if (dbName != null && !dbName.isEmpty()) {
                 builder.addArgument("-D", dbName);
@@ -605,8 +613,74 @@ public class DB {
         } catch (Exception e) {
             throw new ManagedProcessException(
                     "An error occurred while running a " + logInfoText, e);
+        } finally {
+            deleteClientPasswordFile(passwordFile);
         }
         logger.info("Successfully ran the " + logInfoText);
+    }
+
+    /**
+     * Writes the password to a new option file readable only by the current user, so that it can be
+     * handed to a client via {@code --defaults-extra-file} instead of the process arguments, which
+     * other local users can read.
+     */
+    static File createClientPasswordFile(String password) throws IOException {
+        Path file;
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            file =
+                    Files.createTempFile(
+                            "mariadb4j-client-",
+                            ".cnf",
+                            PosixFilePermissions.asFileAttribute(
+                                    EnumSet.of(
+                                            PosixFilePermission.OWNER_READ,
+                                            PosixFilePermission.OWNER_WRITE)));
+        } else {
+            file = Files.createTempFile("mariadb4j-client-", ".cnf");
+            File f = file.toFile();
+            f.setReadable(false, false);
+            f.setWritable(false, false);
+            f.setReadable(true, true);
+            f.setWritable(true, true);
+        }
+        try {
+            Files.writeString(
+                    file,
+                    "[client]\npassword=\"" + escapeOptionFileValue(password) + "\"\n",
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            throw e;
+        }
+        file.toFile().deleteOnExit();
+        return file.toFile();
+    }
+
+    private static String escapeOptionFileValue(String value) {
+        StringBuilder escaped = new StringBuilder(value.length() + 8);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> escaped.append("\\\\");
+                case '"' -> escaped.append("\\\"");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> escaped.append(c);
+            }
+        }
+        return escaped.toString();
+    }
+
+    private static void deleteClientPasswordFile(File passwordFile) {
+        if (passwordFile == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(passwordFile.toPath());
+        } catch (IOException e) {
+            logger.warn("Could not delete temporary client option file {}", passwordFile, e);
+        }
     }
 
     /**
@@ -813,8 +887,21 @@ public class DB {
         ManagedProcessBuilder builder =
                 new ManagedProcessBuilder(configuration.getExecutable(Dump));
 
-        BufferedOutputStream outputStream =
-                new BufferedOutputStream(new FileOutputStream(outputFile));
+        final File passwordFile =
+                StringUtils.isNotBlank(user) && StringUtils.isNotBlank(password)
+                        ? createClientPasswordFile(password)
+                        : null;
+        if (passwordFile != null) {
+            builder.addFileArgument("--defaults-extra-file", passwordFile);
+        }
+
+        BufferedOutputStream outputStream;
+        try {
+            outputStream = new BufferedOutputStream(new FileOutputStream(outputFile));
+        } catch (IOException e) {
+            deleteClientPasswordFile(passwordFile);
+            throw e;
+        }
         builder.addStdOut(outputStream);
         builder.setOutputStreamLogDispatcher(getOutputStreamLogDispatcher("mysqldump"));
         builder.addArgument("--port=" + configuration.getPort());
@@ -834,9 +921,6 @@ public class DB {
         if (StringUtils.isNotBlank(user)) {
             builder.addArgument("-u");
             builder.addArgument(user);
-            if (StringUtils.isNotBlank(password)) {
-                builder.addArgument("-p" + password);
-            }
         }
         builder.addArgument(StringUtils.join(dbNamesToDump, StringUtils.SPACE));
         builder.setDestroyOnShutdown(true);
@@ -853,6 +937,7 @@ public class DB {
                     }
 
                     private void closeOutputStream() {
+                        deleteClientPasswordFile(passwordFile);
                         try {
                             outputStream.close();
                         } catch (IOException exception) {
