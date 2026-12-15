@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -732,10 +733,14 @@ public class DB {
         tmpDir = Util.getDirectory(configuration.getTmpDir());
         try {
             File dataDirPath = configuration.getDataDir();
-            if (Util.isTemporaryDirectory(dataDirPath)) {
-                FileUtils.deleteDirectory(dataDirPath);
+            boolean isTemporary = Util.isTemporaryDirectory(dataDirPath);
+            if (isTemporary && Files.isSymbolicLink(dataDirPath.toPath())) {
+                Files.delete(dataDirPath.toPath());
             }
             dataDir = Util.getDirectory(dataDirPath);
+            if (isTemporary) {
+                FileUtils.cleanDirectory(dataDir);
+            }
         } catch (Exception e) {
             throw new ManagedProcessException(
                     "An error occurred while preparing the data directory", e);

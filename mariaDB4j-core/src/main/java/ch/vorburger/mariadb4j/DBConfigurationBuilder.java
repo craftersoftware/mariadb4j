@@ -75,6 +75,9 @@ public class DBConfigurationBuilder {
                 case WINDOWS -> WINX64;
             };
     protected File baseDir = new File(SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j/base");
+    // Unless set explicitly, build() replaces baseDir with a new private temporary directory,
+    // because a fixed path in the shared temporary directory can be prepared by other users.
+    protected boolean isBaseDirSet = false;
     protected File libDir = null;
 
     protected File dataDir = new File(SystemUtils.JAVA_IO_TMPDIR + DEFAULT_DATA_DIR);
@@ -104,6 +107,7 @@ public class DBConfigurationBuilder {
         builder.databaseVersion = cloneFrom.databaseVersion;
         builder.osDirectoryName = cloneFrom.osDirectoryName;
         builder.baseDir = cloneFrom.baseDir;
+        builder.isBaseDirSet = cloneFrom.isBaseDirSet;
         builder.libDir = cloneFrom.libDir;
         builder.dataDir = cloneFrom.dataDir;
         builder.tmpDir = cloneFrom.tmpDir;
@@ -140,12 +144,13 @@ public class DBConfigurationBuilder {
     public DBConfigurationBuilder setBaseDir(File baseDir) {
         checkIfFrozen("setBaseDir");
         this.baseDir = baseDir;
+        this.isBaseDirSet = true;
         return this;
     }
 
     public File getLibDir() {
         if (libDir == null) {
-            libDir = new File(baseDir + "/libs");
+            return new File(baseDir + "/libs");
         }
         return libDir;
     }
@@ -173,13 +178,7 @@ public class DBConfigurationBuilder {
     public DBConfigurationBuilder setTmpDir(String tmpDir) {
         checkIfFrozen("setTmpDir");
         this.tmpDir =
-                new File(
-                        (tmpDir == null)
-                                ? SystemUtils.JAVA_IO_TMPDIR
-                                        + File.separator
-                                        + path()
-                                        + DEFAULT_TMP_DIR
-                                : tmpDir);
+                new File((tmpDir == null) ? SystemUtils.JAVA_IO_TMPDIR + DEFAULT_TMP_DIR : tmpDir);
         return this;
     }
 
@@ -256,9 +255,8 @@ public class DBConfigurationBuilder {
     }
 
     public DBConfiguration build() {
-        if (dataDir == null || tmpDir == null) {
-            String p = SystemUtils.JAVA_IO_TMPDIR + "/" + path();
-            this.baseDir = new File(p + "/base");
+        if (!isBaseDirSet || dataDir == null || tmpDir == null) {
+            this.baseDir = Util.createPrivateTemporaryDirectory("MariaDB4j-base-");
         }
 
         frozen = true;
@@ -308,12 +306,7 @@ public class DBConfigurationBuilder {
     protected File _getDataDir() {
         if (isNull(getDataDir())
                 || getDataDir().equals(new File(SystemUtils.JAVA_IO_TMPDIR, DEFAULT_DATA_DIR))) {
-            return new File(
-                    SystemUtils.JAVA_IO_TMPDIR
-                            + File.separator
-                            + DEFAULT_DATA_DIR
-                            + File.separator
-                            + _getPort());
+            return Util.createPrivateTemporaryDirectory("MariaDB4j-data-" + _getPort() + "-");
         }
         return getDataDir();
     }
@@ -321,12 +314,7 @@ public class DBConfigurationBuilder {
     protected File _getTmpDir() {
         if (isNull(getTmpDir())
                 || getTmpDir().equals(new File(SystemUtils.JAVA_IO_TMPDIR, DEFAULT_TMP_DIR))) {
-            return new File(
-                    SystemUtils.JAVA_IO_TMPDIR
-                            + File.separator
-                            + DEFAULT_TMP_DIR
-                            + File.separator
-                            + getPort());
+            return Util.createPrivateTemporaryDirectory("MariaDB4j-tmp-" + getPort() + "-");
         }
         return getTmpDir();
     }
