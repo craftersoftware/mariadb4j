@@ -810,6 +810,8 @@ public class DB {
             String password)
             throws ManagedProcessException, IOException {
 
+        checkDumpDatabaseNames(dbNamesToDump);
+
         ManagedProcessBuilder builder =
                 new ManagedProcessBuilder(configuration.getExecutable(Dump));
 
@@ -838,7 +840,11 @@ public class DB {
                 builder.addArgument("-p" + password);
             }
         }
-        builder.addArgument(StringUtils.join(dbNamesToDump, StringUtils.SPACE));
+        // "--" stops the dump client from parsing any database name as one of its options
+        builder.addArgument("--");
+        for (String dbName : dbNamesToDump) {
+            builder.addArgument(dbName, false);
+        }
         builder.setDestroyOnShutdown(true);
         builder.setProcessListener(
                 new ManagedProcessListener() {
@@ -863,5 +869,27 @@ public class DB {
                     }
                 });
         return builder.build();
+    }
+
+    private static void checkDumpDatabaseNames(List<String> dbNamesToDump) {
+        if (dbNamesToDump == null || dbNamesToDump.isEmpty()) {
+            throw new IllegalArgumentException("At least one database name to dump is required");
+        }
+        for (String dbName : dbNamesToDump) {
+            if (dbName == null
+                    || dbName.isEmpty()
+                    || dbName.startsWith("-")
+                    || dbName.codePoints()
+                            .anyMatch(
+                                    c ->
+                                            Character.isWhitespace(c)
+                                                    || Character.isSpaceChar(c)
+                                                    || Character.isISOControl(c))) {
+                throw new IllegalArgumentException(
+                        "Invalid database name to dump (must be non-empty, must not start with '-'"
+                                + " and must not contain whitespace): "
+                                + dbName);
+            }
+        }
     }
 }
