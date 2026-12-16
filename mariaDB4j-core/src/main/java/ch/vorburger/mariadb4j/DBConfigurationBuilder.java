@@ -35,7 +35,11 @@ import org.apache.commons.lang3.SystemUtils;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -81,6 +85,7 @@ public class DBConfigurationBuilder {
     protected File tmpDir = new File(SystemUtils.JAVA_IO_TMPDIR + DEFAULT_TMP_DIR);
 
     protected String socket = null; // see _getSocket()
+    private String defaultSocket = null;
     protected int port = 0;
     protected boolean isDeletingTemporaryBaseAndDataDirsOnShutdown = true;
     protected boolean isUnpackingFromClasspath = true;
@@ -108,6 +113,7 @@ public class DBConfigurationBuilder {
         builder.dataDir = cloneFrom.dataDir;
         builder.tmpDir = cloneFrom.tmpDir;
         builder.socket = cloneFrom.socket;
+        builder.defaultSocket = cloneFrom.defaultSocket;
         builder.port = cloneFrom.port;
         builder.isDeletingTemporaryBaseAndDataDirsOnShutdown =
                 cloneFrom.isDeletingTemporaryBaseAndDataDirsOnShutdown;
@@ -346,12 +352,37 @@ public class DBConfigurationBuilder {
     protected String _getSocket() {
         String socket = getSocket();
         if (socket == null) {
-            String portStr = String.valueOf(getPort());
-            // Use /tmp instead getBaseDir() here, else we too easily hit
-            // the "mysqld ERROR The socket file path is too long (> 107)" issue
-            socket = SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j." + portStr + ".sock";
+            if (isWindows()) {
+                return SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j." + getPort() + ".sock";
+            }
+            if (defaultSocket == null) {
+                defaultSocket = new File(createPrivateSocketDir(), "mysql.sock").getPath();
+            }
+            socket = defaultSocket;
         }
         return socket;
+    }
+
+    /**
+     * The shared temporary directory lets any local user pre-create a predictable socket path, so
+     * the default socket lives in a fresh, randomly named directory only the current user can
+     * access. It stays directly under the temporary directory (instead of getBaseDir()), else we
+     * too easily hit the "mysqld ERROR The socket file path is too long (> 107)" issue.
+     */
+    private static File createPrivateSocketDir() {
+        try {
+            File dir =
+                    Files.createTempDirectory(
+                                    Path.of(SystemUtils.JAVA_IO_TMPDIR),
+                                    "MariaDB4j",
+                                    PosixFilePermissions.asFileAttribute(
+                                            PosixFilePermissions.fromString("rwx------")))
+                            .toFile();
+            dir.deleteOnExit();
+            return dir;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not create private socket directory", e);
+        }
     }
 
     public String getDatabaseVersion() {
