@@ -46,6 +46,7 @@ import java.io.IOException;
 public class StartMojo extends AbstractRunMojo {
 
     private static final String PROPNAME_DATABASE_URL = "mariadb4j.databaseurl";
+    private static final String PROPNAME_ROOT_PASSWORD = "mariadb4j.rootPassword";
 
     @Override
     protected void runWithMavenJvm(DBConfigurationBuilder configurationBuilder)
@@ -55,15 +56,17 @@ public class StartMojo extends AbstractRunMojo {
             DBSingleton.setDB(db);
             db.start();
 
+            String rootPassword = db.getConfiguration().getDefaultRootPassword();
             if (!"test".equals(databaseName)) {
                 // mysqld out-of-the-box already has a DB named "test"
                 // in case we need another DB, here's how to create it first
-                db.createDB(databaseName, "root", "root");
+                db.createDB(databaseName, "root", rootPassword);
             }
             this.runScripts(db, databaseName);
 
             String databaseURL = DBSingleton.getConfigurationBuilder().getURL(databaseName);
             getProject().getProperties().setProperty(PROPNAME_DATABASE_URL, databaseURL);
+            getProject().getProperties().setProperty(PROPNAME_ROOT_PASSWORD, rootPassword);
 
             getLog().warn("Database started and is configured on " + databaseURL);
         } catch (ManagedProcessException ex) {

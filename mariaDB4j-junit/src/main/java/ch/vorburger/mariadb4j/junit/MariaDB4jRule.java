@@ -23,6 +23,7 @@ import ch.vorburger.exec.ManagedProcessException;
 import ch.vorburger.mariadb4j.DB;
 import ch.vorburger.mariadb4j.DBConfiguration;
 import ch.vorburger.mariadb4j.DBConfigurationBuilder;
+import ch.vorburger.mariadb4j.Util;
 
 import org.apache.commons.lang3.StringUtils;
 import org.junit.rules.ExternalResource;
@@ -40,12 +41,16 @@ public class MariaDB4jRule extends ExternalResource {
         this.resource = resource;
     }
 
+    /**
+     * Starts a database with authentication enabled and a new random root password, available
+     * through {@code getDBConfiguration().getDefaultRootPassword()}.
+     */
     public MariaDB4jRule(int port) {
         this(
                 DBConfigurationBuilder.newBuilder()
                         .setPort(port)
                         .setSecurityDisabled(false)
-                        .setDefaultRootPassword("root")
+                        .setDefaultRootPassword(Util.randomPassword())
                         .build(),
                 "",
                 null);
@@ -60,8 +65,9 @@ public class MariaDB4jRule extends ExternalResource {
 
     protected void initDB() throws ManagedProcessException {
         if (!StringUtils.isEmpty(dbName)) {
-            db.createDB(dbName, "root", "root");
-            if (!StringUtils.isEmpty(resource)) db.source(resource, "root", "root", dbName);
+            String password = dbConfiguration.getDefaultRootPassword();
+            db.createDB(dbName, "root", password);
+            if (!StringUtils.isEmpty(resource)) db.source(resource, "root", password, dbName);
         }
     }
 

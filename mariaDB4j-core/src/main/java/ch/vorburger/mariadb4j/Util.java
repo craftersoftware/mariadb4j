@@ -30,6 +30,7 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
+import java.security.SecureRandom;
 
 /**
  * File utilities.
@@ -41,7 +42,29 @@ public class Util {
 
     private static final Logger logger = LoggerFactory.getLogger(Util.class);
 
+    private static final String PASSWORD_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private static final int PASSWORD_LENGTH = 32;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private Util() {}
+
+    /**
+     * Generates a new random password for a database account.
+     *
+     * <p>Only ASCII letters and digits are used, because the password is fed to
+     * mariadb-secure-installation on stdin and written into client option files.
+     *
+     * @return a new random password
+     */
+    public static String randomPassword() {
+        StringBuilder password = new StringBuilder(PASSWORD_LENGTH);
+        for (int i = 0; i < PASSWORD_LENGTH; i++) {
+            password.append(
+                    PASSWORD_ALPHABET.charAt(SECURE_RANDOM.nextInt(PASSWORD_ALPHABET.length())));
+        }
+        return password.toString();
+    }
 
     /**
      * Retrieve the directory located at the given path. Checks that path indeed is a reabable

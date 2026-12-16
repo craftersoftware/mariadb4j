@@ -54,6 +54,7 @@
             <mariadb4j.port>${mariadb4j.port}</mariadb4j.port>
             <java.io.tmpdir>${project.build.directory}</java.io.tmpdir>
             <mariadb.databaseurl>${mariadb4j.databaseurl}</mariadb.databaseurl>
+            <mariadb4j.rootPassword>${mariadb4j.rootPassword}</mariadb4j.rootPassword>
           </systemPropertyVariables>
         </configuration>
         <executions>
