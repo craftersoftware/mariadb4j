@@ -35,7 +35,12 @@ import org.apache.commons.lang3.SystemUtils;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -74,7 +79,11 @@ public class DBConfigurationBuilder {
                 case MAC -> OSX;
                 case WINDOWS -> WINX64;
             };
-    protected File baseDir = new File(SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j/base");
+    private static final String DEFAULT_BASE_DIR = SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j/base";
+
+    private File privateRootDir = null;
+
+    protected File baseDir = new File(DEFAULT_BASE_DIR);
     protected File libDir = null;
 
     protected File dataDir = new File(SystemUtils.JAVA_IO_TMPDIR + DEFAULT_DATA_DIR);
@@ -173,13 +182,7 @@ public class DBConfigurationBuilder {
     public DBConfigurationBuilder setTmpDir(String tmpDir) {
         checkIfFrozen("setTmpDir");
         this.tmpDir =
-                new File(
-                        (tmpDir == null)
-                                ? SystemUtils.JAVA_IO_TMPDIR
-                                        + File.separator
-                                        + path()
-                                        + DEFAULT_TMP_DIR
-                                : tmpDir);
+                new File((tmpDir == null) ? SystemUtils.JAVA_IO_TMPDIR + DEFAULT_TMP_DIR : tmpDir);
         return this;
     }
 
@@ -256,9 +259,10 @@ public class DBConfigurationBuilder {
     }
 
     public DBConfiguration build() {
-        if (dataDir == null || tmpDir == null) {
-            String p = SystemUtils.JAVA_IO_TMPDIR + "/" + path();
-            this.baseDir = new File(p + "/base");
+        _getPort();
+        if (isDefaultBaseDir()) {
+            this.baseDir = new File(getPrivateRootDir(), "base");
+            this.libDir = null;
         }
 
         frozen = true;
@@ -308,12 +312,7 @@ public class DBConfigurationBuilder {
     protected File _getDataDir() {
         if (isNull(getDataDir())
                 || getDataDir().equals(new File(SystemUtils.JAVA_IO_TMPDIR, DEFAULT_DATA_DIR))) {
-            return new File(
-                    SystemUtils.JAVA_IO_TMPDIR
-                            + File.separator
-                            + DEFAULT_DATA_DIR
-                            + File.separator
-                            + _getPort());
+            return new File(getPrivateRootDir(), "data");
         }
         return getDataDir();
     }
@@ -321,14 +320,44 @@ public class DBConfigurationBuilder {
     protected File _getTmpDir() {
         if (isNull(getTmpDir())
                 || getTmpDir().equals(new File(SystemUtils.JAVA_IO_TMPDIR, DEFAULT_TMP_DIR))) {
-            return new File(
-                    SystemUtils.JAVA_IO_TMPDIR
-                            + File.separator
-                            + DEFAULT_TMP_DIR
-                            + File.separator
-                            + getPort());
+            return new File(getPrivateRootDir(), "tmp");
         }
         return getTmpDir();
+    }
+
+    private boolean isDefaultBaseDir() {
+        return isNull(baseDir) || baseDir.equals(new File(DEFAULT_BASE_DIR));
+    }
+
+    /**
+     * Directory that holds every default (not explicitly configured) base, data and tmp directory
+     * and the socket. It is newly created with a random name and owner-only permissions, so other
+     * local users can neither pre-create, replace nor read anything inside it.
+     */
+    private File getPrivateRootDir() {
+        if (privateRootDir == null) {
+            Path tmp = Path.of(SystemUtils.JAVA_IO_TMPDIR);
+            String prefix = "MariaDB4j-" + _getPort() + "-";
+            try {
+                Path root;
+                if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+                    root =
+                            Files.createTempDirectory(
+                                    tmp,
+                                    prefix,
+                                    PosixFilePermissions.asFileAttribute(
+                                            PosixFilePermissions.fromString("rwx------")));
+                } else {
+                    root = Files.createTempDirectory(tmp, prefix);
+                }
+                privateRootDir = root.toFile();
+                privateRootDir.deleteOnExit();
+            } catch (IOException e) {
+                throw new UncheckedIOException(
+                        "Unable to create private temporary directory in " + tmp, e);
+            }
+        }
+        return privateRootDir;
     }
 
     protected boolean isNull(File file) {
@@ -346,10 +375,9 @@ public class DBConfigurationBuilder {
     protected String _getSocket() {
         String socket = getSocket();
         if (socket == null) {
-            String portStr = String.valueOf(getPort());
-            // Use /tmp instead getBaseDir() here, else we too easily hit
+            // Directly in the private root instead of getBaseDir(), else we too easily hit
             // the "mysqld ERROR The socket file path is too long (> 107)" issue
-            socket = SystemUtils.JAVA_IO_TMPDIR + "/MariaDB4j." + portStr + ".sock";
+            socket = new File(getPrivateRootDir(), "mysql.sock").getAbsolutePath();
         }
         return socket;
     }
