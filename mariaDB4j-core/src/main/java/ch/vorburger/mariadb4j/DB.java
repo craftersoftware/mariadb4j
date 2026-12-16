@@ -33,6 +33,10 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -569,17 +573,21 @@ public class DB {
             boolean force)
             throws ManagedProcessException {
         logger.info("Running a " + logInfoText);
+        File clientDefaults = null;
         try {
             ManagedProcessBuilder builder =
                     new ManagedProcessBuilder(configuration.getExecutable(Client));
             builder.setOutputStreamLogDispatcher(getOutputStreamLogDispatcher("mysql"));
             builder.setWorkingDirectory(baseDir);
+            if (password != null && !password.isEmpty()) {
+                clientDefaults = writeClientPasswordFile(password);
+                // --defaults-extra-file is only honoured as the very first option
+                builder.addArgument(
+                        "--defaults-extra-file=" + clientDefaults.getAbsolutePath(), false);
+            }
             builder.addArgument("--default-character-set=utf8");
             if (username != null && !username.isEmpty()) {
                 builder.addArgument("-u", username);
-            }
-            if (password != null && !password.isEmpty()) {
-                builder.addArgument("-p", password);
             }
             if (dbName != null && !dbName.isEmpty()) {
                 builder.addArgument("-D", dbName);
@@ -605,8 +613,42 @@ public class DB {
         } catch (Exception e) {
             throw new ManagedProcessException(
                     "An error occurred while running a " + logInfoText, e);
+        } finally {
+            deleteClientPasswordFile(clientDefaults);
         }
         logger.info("Successfully ran the " + logInfoText);
+    }
+
+    /**
+     * Writes a client option file holding the password, readable only by the current user, so that
+     * the password never appears on a process command line.
+     */
+    static File writeClientPasswordFile(String password) throws IOException {
+        Path file;
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            file =
+                    Files.createTempFile(
+                            "mariadb4j-client",
+                            ".cnf",
+                            PosixFilePermissions.asFileAttribute(
+                                    PosixFilePermissions.fromString("rw-------")));
+        } else {
+            file = Files.createTempFile("mariadb4j-client", ".cnf");
+        }
+        String escaped =
+                password.replace("\\", "\\\\")
+                        .replace("\"", "\\\"")
+                        .replace("\n", "\\n")
+                        .replace("\r", "\\r");
+        Files.writeString(file, "[client]\npassword=\"" + escaped + "\"\n", StandardCharsets.UTF_8);
+        return file.toFile();
+    }
+
+    private static void deleteClientPasswordFile(File file) {
+        if (file != null && !file.delete() && file.exists()) {
+            logger.warn("Could not delete temporary client option file {}", file);
+            file.deleteOnExit();
+        }
     }
 
     /**
@@ -817,6 +859,14 @@ public class DB {
                 new BufferedOutputStream(new FileOutputStream(outputFile));
         builder.addStdOut(outputStream);
         builder.setOutputStreamLogDispatcher(getOutputStreamLogDispatcher("mysqldump"));
+        File clientDefaults = null;
+        if (StringUtils.isNotBlank(user) && StringUtils.isNotBlank(password)) {
+            clientDefaults = writeClientPasswordFile(password);
+            clientDefaults.deleteOnExit();
+            // --defaults-extra-file is only honoured as the very first option
+            builder.addArgument("--defaults-extra-file=" + clientDefaults.getAbsolutePath(), false);
+        }
+        File dumpClientDefaults = clientDefaults;
         builder.addArgument("--port=" + configuration.getPort());
         if (!configuration.isWindows()) {
             builder.addFileArgument("--socket", getAbsoluteSocketFile());
@@ -834,9 +884,6 @@ public class DB {
         if (StringUtils.isNotBlank(user)) {
             builder.addArgument("-u");
             builder.addArgument(user);
-            if (StringUtils.isNotBlank(password)) {
-                builder.addArgument("-p" + password);
-            }
         }
         builder.addArgument(StringUtils.join(dbNamesToDump, StringUtils.SPACE));
         builder.setDestroyOnShutdown(true);
@@ -853,6 +900,7 @@ public class DB {
                     }
 
                     private void closeOutputStream() {
+                        deleteClientPasswordFile(dumpClientDefaults);
                         try {
                             outputStream.close();
                         } catch (IOException exception) {

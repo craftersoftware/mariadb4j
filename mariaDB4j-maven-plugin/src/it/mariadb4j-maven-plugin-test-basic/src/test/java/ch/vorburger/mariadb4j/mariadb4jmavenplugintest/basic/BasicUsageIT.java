@@ -44,7 +44,8 @@ public class BasicUsageIT {
         assertTrue(port > 0, "expect positive port value: " + port);
         String jdbcUrl = "jdbc:mariadb://localhost:" + port + "/foo?sslMode=disable";
         assertEquals(jdbcUrl, System.getProperty("mariadb.databaseurl"), "database url in system properties");
-        try (Connection conn = DriverManager.getConnection(jdbcUrl, "root", "root")) {
+        String rootPassword = System.getProperty("mariadb4j.rootPassword");
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, "root", rootPassword)) {
             try (Statement stmt = conn.createStatement();
                 ResultSet rs = stmt.executeQuery("SHOW TABLES LIKE 'bar'")) {
                 List<String> tables = new ArrayList<>();

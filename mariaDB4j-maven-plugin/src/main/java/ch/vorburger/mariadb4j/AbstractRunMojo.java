@@ -82,6 +82,13 @@ public abstract class AbstractRunMojo extends AbstractMojo {
     @Parameter(defaultValue = "UTF-8")
     private String scriptCharset;
 
+    /**
+     * Password of the database {@code root} user. When not set, a new random password is generated
+     * for every run. Set it when reusing a {@code dataDir} that was secured earlier.
+     */
+    @Parameter(property = "mariadb4j.rootPassword")
+    private String rootPassword;
+
     /** Path to scripts to run on the database once started. */
     @Parameter private File[] scripts;
 
@@ -127,7 +134,10 @@ public abstract class AbstractRunMojo extends AbstractMojo {
             }
         }
         configurationBuilder.setSecurityDisabled(false);
-        configurationBuilder.setDefaultRootPassword("root");
+        configurationBuilder.setDefaultRootPassword(
+                rootPassword != null && !rootPassword.isEmpty()
+                        ? rootPassword
+                        : Util.randomPassword());
         DBSingleton.setConfigurationBuilder(configurationBuilder);
         return configurationBuilder;
     }
@@ -159,7 +169,7 @@ public abstract class AbstractRunMojo extends AbstractMojo {
                 // TODO: add new function to db public void source(File resource, String username,
                 // String password, String dbName)
                 String scriptText = new String(Files.readAllBytes(scriptFile.toPath()), charset);
-                db.run(scriptText, "root", "root", dbName);
+                db.run(scriptText, "root", db.getConfiguration().getDefaultRootPassword(), dbName);
             }
             getLog().info("Successfully run scripts");
         }

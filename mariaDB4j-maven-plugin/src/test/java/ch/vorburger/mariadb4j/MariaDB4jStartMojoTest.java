@@ -146,8 +146,9 @@ public class MariaDB4jStartMojoTest {
                         + db.getConfiguration().getPort()
                         + "/"
                         + databaseName
-                        + "?serverTimezone=UTC&user=root&password=root&sslMode=disable";
-        return DriverManager.getConnection(jdbcUrl);
+                        + "?serverTimezone=UTC&sslMode=disable";
+        return DriverManager.getConnection(
+                jdbcUrl, "root", db.getConfiguration().getDefaultRootPassword());
     }
 
     private static final String UTF8MB4_TEST_DB_NAME = "charset_test";
