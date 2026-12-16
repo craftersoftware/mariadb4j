@@ -33,11 +33,11 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Provides capability to install, start, and use an embedded database.
@@ -57,6 +57,12 @@ public class DB {
     private File dataDir;
     private File tmpDir;
     private ManagedProcess mysqldProcess;
+
+    /**
+     * While non-null, the server runs without TCP and listens only on this socket, which sits in a
+     * directory only the current user can enter.
+     */
+    private File securingSocket;
 
     protected int dbStartMaxWaitInMS = 30000;
 
@@ -164,7 +170,11 @@ public class DB {
                 new ByteArrayInputStream(interaction.getBytes(StandardCharsets.US_ASCII)));
         builder.addArgument("--basedir=" + baseDir.getAbsolutePath(), false)
                 .setWorkingDirectory(baseDir);
-        addPortAndMaybeSocketArguments(builder);
+        if (securingSocket != null) {
+            builder.addFileArgument("--socket", securingSocket);
+        } else {
+            addPortAndMaybeSocketArguments(builder);
+        }
         ManagedProcess mysqlInstallProcess = builder.build();
         return mysqlInstallProcess;
     }
@@ -198,49 +208,102 @@ public class DB {
                             + "The database secure installation script will not be run. ***");
             return;
         }
+        if (configuration.isWindows()) {
+            throw new ManagedProcessException(
+                    "Cannot secure the embedded database on Windows: securing requires starting"
+                            + " the server on a private Unix socket with networking disabled");
+        }
+        // Until the root password is set, anyone who can connect is root. The server therefore
+        // runs without TCP, on a socket in a directory only this user can enter, and any probe
+        // result other than "connected" or "access denied" aborts startup.
+        File socketDir = null;
         ManagedProcess mysqlSecureInstallProcess = null;
         try {
+            socketDir =
+                    Files.createTempDirectory(
+                                    "MariaDB4j-sec",
+                                    PosixFilePermissions.asFileAttribute(
+                                            PosixFilePermissions.fromString("rwx------")))
+                            .toFile();
+            securingSocket = new File(socketDir, "s.sock");
             logger.info("Start secure database script");
             start();
 
-            try {
-                Class.forName(configuration.getDriverClassName());
-            } catch (Exception e) {
-                logger.error("Error connecting to database", e);
-            }
-
-            boolean secured = false;
-            // Connector/J 4 defaults sslMode to verify-full. A TLS failure is an SQLException and
-            // would be misread as "already secured", so the probe stays on plaintext.
-            String jdbcUrl = unsecuredRootProbeUrl(configuration.getPort());
-            try (Connection conn = DriverManager.getConnection(jdbcUrl, "root", "")) {
-                secured = false;
-                logger.debug("Connection detail: '{}'", conn);
+            if (rootAcceptsEmptyPassword()) {
                 logger.info(
                         "Unsecured database detected, running the secure installation script against the database.");
-            } catch (SQLException e) {
-                secured = true;
-                logger.info("Secured database detected.");
-                logger.debug(
-                        "Can not connect to database as root without password. Secured database detected.",
-                        e);
-            } catch (Exception e) {
-                logger.error("Can not connect to database as root without password.", e);
-            }
-            if (!secured) {
                 mysqlSecureInstallProcess = secureInstallPreparation();
                 mysqlSecureInstallProcess.start();
                 mysqlSecureInstallProcess.waitForExit();
+                if (rootAcceptsEmptyPassword()) {
+                    throw new ManagedProcessException(
+                            "root still accepts an empty password after mariadb-secure-installation");
+                }
                 logger.info("Securing database complete.");
+            } else {
+                logger.info("Secured database detected.");
             }
-        } catch (Exception e) {
-            logger.error("Error when trying to secure database.", e);
+        } catch (IOException e) {
+            throw new ManagedProcessException("An error occurred while securing the database", e);
         } finally {
-            if (mysqlSecureInstallProcess != null && mysqlSecureInstallProcess.isAlive()) {
-                mysqlSecureInstallProcess.destroy();
+            try {
+                if (mysqlSecureInstallProcess != null && mysqlSecureInstallProcess.isAlive()) {
+                    mysqlSecureInstallProcess.destroy();
+                }
+                stop();
+            } finally {
+                securingSocket = null;
+                if (socketDir != null) {
+                    FileUtils.deleteQuietly(socketDir);
+                }
             }
-            stop();
         }
+    }
+
+    /**
+     * Connects as root with an empty password over {@link #securingSocket} using the bundled
+     * client.
+     *
+     * @return true if the connection succeeded, false if the server denied access
+     * @throws ManagedProcessException if the outcome is anything else
+     */
+    private boolean rootAcceptsEmptyPassword() throws ManagedProcessException, IOException {
+        ProcessBuilder builder =
+                new ProcessBuilder(
+                        configuration.getExecutable(Client).getAbsolutePath(),
+                        "--no-defaults",
+                        "--user=root",
+                        "--socket=" + securingSocket.getAbsolutePath(),
+                        "--batch",
+                        "--execute=SELECT 1");
+        builder.environment().remove("MYSQL_PWD");
+        builder.environment()
+                .put(configuration.getOSLibraryEnvironmentVarName(), libDir.getAbsolutePath());
+        builder.directory(baseDir);
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String output;
+        int exitCode;
+        try {
+            output = IOUtils.toString(process.getInputStream(), StandardCharsets.UTF_8);
+            if (!process.waitFor(dbStartMaxWaitInMS, TimeUnit.MILLISECONDS)) {
+                throw new ManagedProcessException("Empty root password probe timed out");
+            }
+            exitCode = process.exitValue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ManagedProcessException("Interrupted during empty root password probe", e);
+        } finally {
+            process.destroy();
+        }
+        if (exitCode == 0) {
+            return true;
+        }
+        if (output.contains("ERROR 1045")) {
+            return false;
+        }
+        throw new ManagedProcessException(
+                "Empty root password probe failed with exit code " + exitCode + ": " + output);
     }
 
     /**
@@ -320,6 +383,12 @@ public class DB {
         }
         if (StringUtils.isNotBlank(configuration.getDefaultCharacterSet())) {
             builder.addArgument("--character-set-server=", configuration.getDefaultCharacterSet());
+        }
+        if (securingSocket != null) {
+            // Last, so that nothing in configuration.getArgs() can re-enable TCP or move the
+            // socket.
+            builder.addArgument("--skip-networking");
+            builder.addFileArgument("--socket", securingSocket);
         }
         cleanupOnExit();
         // because cleanupOnExit() just installed our (class DB) own
