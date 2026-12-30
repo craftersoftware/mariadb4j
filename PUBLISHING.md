@@ -41,7 +41,9 @@ Configure a `github` server in `~/.m2/settings.xml`:
 ```
 
 For local publishing, use a classic PAT with `write:packages` and access to the
-publishing repository. Never commit tokens. The manual **Publish Maven packages**
+publishing repository. Before running Maven locally, set `GITHUB_ACTOR` to your GitHub
+username and `GITHUB_TOKEN` to that PAT; the settings above read both variables.
+Never commit tokens. The manual **Publish Maven packages**
 workflow uses its own repository's `GITHUB_TOKEN` with `packages:write` and runs
 only in the upstream `craftersoftware` repository. No Sonatype credentials are
 needed. Choose the reviewed branch/tag in the workflow; no push or PR event
@@ -51,3 +53,18 @@ versions already published to GitHub; use a new version for future releases.
 Before merging CMS consumer PRs, publish every version required by both CMS
 branches, then run clean-cache builds with a classic PAT with `read:packages`.
 GitHub Maven packages require authentication even when public.
+
+Consumers must also add the download repository to their own `pom.xml` (or to a
+parent POM they inherit), or declare it in an active profile of
+`~/.m2/settings.xml`. Use ID `github` to match the server above, and set
+`GITHUB_ACTOR` and `GITHUB_TOKEN` using the read-only PAT. The
+`distributionManagement` URL in this project is only used for publishing.
+
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/craftersoftware/mariadb4j</url>
+  </repository>
+</repositories>
+```

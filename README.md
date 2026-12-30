@@ -209,10 +209,10 @@ To access the database in your integration tests, you can pass the database URL 
 Because the MariaDB4j JAR is executable, you can also quickly fire up a database from a command line interface:
 
 ```sh
-java [-DmariaDB4j.port=3718] [-DmariaDB4j.baseDir=/home/theapp/bin/mariadb4j] [-DmariaDB4j.dataDir=/home/theapp/db] -jar mariaDB4j-app*.jar
+java [-DmariaDB4j.port=3718] [-DmariaDB4j.baseDir=/home/theapp/bin/mariadb4j] [-DmariaDB4j.dataDir=/home/theapp/db] -jar mariadb4j-app-3.4.0.0.jar
 ```
 
-Note the use of the special mariaDB4j-app*.jar for this use-case, its a fat/shaded/über-JAR, based on a Spring Boot launcher.
+Note the use of the special mariadb4j-app-3.4.0.0.jar for this use-case, its a fat/shaded/über-JAR, based on a Spring Boot launcher.
 
 ### Maven Artifacts
 
