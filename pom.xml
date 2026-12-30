@@ -3,14 +3,14 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom-lite</artifactId>
+        <artifactId>mariadb4j-pom-lite</artifactId>
         <!-- Do NOT depend on a SNAPSHOT here!
              Note that this parent version and the version below are, intentionally, completely unrelated. -->
         <version>3.4.0.0</version>
         <relativePath>mariaDB4j-pom-lite/pom.xml</relativePath>
     </parent>
 
-    <artifactId>mariaDB4j-pom</artifactId>
+    <artifactId>mariadb4j-pom</artifactId>
     <name>MariaDB4j POM</name>
     <version>3.4.0.0</version>
     <packaging>pom</packaging>
@@ -21,7 +21,7 @@
                  to work correctly, if the <parent> is not a SNAPSHOT;
                  see https://github.com/vorburger/MariaDB4j/issues/43.
              -->
-        <developerConnection>scm:git:git@github.com:craftercms/MariaDB4j.git</developerConnection>
+        <developerConnection>scm:git:git@github.com:craftersoftware/mariadb4j.git</developerConnection>
         <tag>HEAD</tag>
     </scm>
 
@@ -115,7 +115,7 @@
                 <version>3.3.1</version>
                 <configuration>
                     <useReleaseProfile>false</useReleaseProfile>
-                    <releaseProfiles>release</releaseProfiles>
+                    <releaseProfiles>github-packages</releaseProfiles>
                     <autoVersionSubmodules>true</autoVersionSubmodules>
                     <!--https://docs.sonatype.org/display/Repository/How+To+Generate+PGP+Signatures+With+Maven
                         http://jira.codehaus.org/browse/MGPG-9 & http://jira.codehaus.org/browse/MRELEASE-263 -->
@@ -233,4 +233,13 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+    <profiles>
+        <profile>
+            <id>github-packages</id>
+            <modules>
+                <!-- Publish native binaries in the same reactor as their parent and Java modules. -->
+                <module>DBs</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>

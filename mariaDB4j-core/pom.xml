@@ -3,12 +3,12 @@
 
     <parent>
         <groupId>org.craftercms.mariaDB4j</groupId>
-        <artifactId>mariaDB4j-pom</artifactId>
+        <artifactId>mariadb4j-pom</artifactId>
         <version>3.4.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>mariaDB4j-core</artifactId>
+    <artifactId>mariadb4j-core</artifactId>
     <name>MariaDB4j Core</name>
 
     <dependencies>

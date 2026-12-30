@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>org.craftercms.mariaDB4j</groupId>
-    <artifactId>mariaDB4j-pom-lite</artifactId>
+    <artifactId>mariadb4j-pom-lite</artifactId>
     <!-- This here is NOT a *-SNAPSHOT version, never!
 
          Just manually increment this whenever you have to make a change to
@@ -65,12 +65,11 @@
     <build>
         <plugins>
             <plugin>
-                <groupId>org.sonatype.central</groupId>
-                <artifactId>central-publishing-maven-plugin</artifactId>
-                <version>0.11.0</version>
-                <extensions>true</extensions>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-deploy-plugin</artifactId>
+                <version>3.1.4</version>
                 <configuration>
-                    <publishingServerId>central-releases</publishingServerId>
+                    <deployAtEnd>true</deployAtEnd>
                 </configuration>
             </plugin>
 
@@ -233,12 +232,12 @@
 
     <distributionManagement>
         <snapshotRepository>
-            <id>central-snapshots</id>
-            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/craftersoftware/mariadb4j</url>
         </snapshotRepository>
         <repository>
-            <id>central-releases</id>
-            <url>https://central.sonatype.com/repository/maven-releases/</url>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/craftersoftware/mariadb4j</url>
         </repository>
     </distributionManagement>
 
